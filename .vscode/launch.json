@@ -1,0 +1,40 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "voice-agent: text CLI",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "voice_agent",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}",
+      "justMyCode": true
+    },
+    {
+      "name": "voice-agent: one command (system info)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "voice_agent",
+      "args": ["--once", "system info"],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "voice-agent: dry run (open chrome)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "voice_agent",
+      "args": ["--dry-run", "--once", "open chrome"],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "pytest",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    }
+  ]
+}
