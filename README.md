@@ -16,7 +16,7 @@ NVIDIA GPU (CPU-only).
 | 3 | Mic, wake word, VAD, STT | done |
 | 4 | Piper TTS, spoken confirmations, kill switch | done |
 | 5 | Full voice pipeline + dry-run mode | done |
-| 6 | Hardening, red-team tests, autostart | pending |
+| 6 | Hardening, red-team tests, autostart | done |
 | 7 | Docs and security model | pending |
 
 ## Requirements
@@ -70,7 +70,8 @@ global hotkey `ctrl+alt+k` (configurable) or the phrase "stop listening".
 
 Other useful flags: `--list-devices` (audio inputs), `--transcribe file.wav`
 (offline STT check with latency), `--say "text"` (speak with Piper),
-`--dry-run`, `--set-pin`, `--verify-audit`.
+`--dry-run`, `--set-pin`, `--verify-audit`, `--audit-tail N` (verify and show
+the last N audit records).
 
 Commands go through the same pipeline in both modes:
 
@@ -106,6 +107,15 @@ Known limitations are documented in phase 7.
 ```powershell
 .venv\Scripts\pytest
 python scripts\secret_scan.py   # scans staged files, exits 1 on findings
+```
+
+## Autostart (optional)
+
+Start voice mode at logon with a per-user Startup shortcut (no admin rights):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\autostart.ps1            # install
+powershell -ExecutionPolicy Bypass -File scripts\autostart.ps1 -Uninstall # remove
 ```
 
 ## LLM fallback (optional)

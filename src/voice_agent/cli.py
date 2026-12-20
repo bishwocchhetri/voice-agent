@@ -6,6 +6,7 @@ import getpass
 import json
 import logging
 import sys
+from pathlib import Path
 from typing import Any
 
 from .audit import AuditLog
@@ -82,6 +83,21 @@ def _set_pin() -> int:
         return 2
     print("PIN stored in the OS keyring")
     return 0
+
+
+def _audit_tail(config: Config, count: int) -> int:
+    """Review the audit log: verify the chain, then show the last N records."""
+    path = Path(config.get("logging.audit_file", "logs/audit.jsonl"))
+    ok, message = AuditLog.verify(path)
+    print(("audit OK: " if ok else "AUDIT FAILED: ") + message)
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines()[-max(1, count):]:
+            if not line.strip():
+                continue
+            record = json.loads(line)
+            data = json.dumps(record.get("data", {}), ensure_ascii=False)
+            print(f"{record['seq']:>5} {record['ts']} {record['event']:<18} {data[:120]}")
+    return 0 if ok else 1
 
 
 def _run_once(agent: Agent, command: str) -> int:
@@ -303,6 +319,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="show what would happen without executing")
     parser.add_argument("--set-pin", action="store_true", help="store the confirmation PIN in the OS keyring")
     parser.add_argument("--verify-audit", action="store_true", help="check the audit log hash chain")
+    parser.add_argument("--audit-tail", type=int, metavar="N", help="verify and show the last N audit records")
     parser.add_argument("--voice", action="store_true", help="start the voice loop (mic + wake word + TTS)")
     parser.add_argument("--list-devices", action="store_true", help="list audio input devices")
     parser.add_argument("--transcribe", metavar="WAV", help="transcribe a wav file (offline STT test)")
@@ -321,6 +338,8 @@ def main(argv: list[str] | None = None) -> int:
         ok, message = AuditLog.verify(config.get("logging.audit_file", "logs/audit.jsonl"))
         print(("audit OK: " if ok else "AUDIT FAILED: ") + message)
         return 0 if ok else 1
+    if args.audit_tail:
+        return _audit_tail(config, args.audit_tail)
     if args.list_devices:
         from .audio.capture import list_input_devices
 
