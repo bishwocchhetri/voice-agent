@@ -89,6 +89,10 @@ vad:
 tts:
   backend: piper
   voice: en_US-lessac-medium
+  model_path: models/piper/en_US-lessac-medium.onnx
+
+kill_switch:
+  hotkey: ctrl+alt+k # global hotkey; the phrase "stop listening" also works
 
 tools:
   run_shell:

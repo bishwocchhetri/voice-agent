@@ -1,4 +1,4 @@
-"""Text-mode entry point (voice arrives in later phases)."""
+"""Entry point: text REPL, voice loop and offline checks."""
 from __future__ import annotations
 
 import argparse
@@ -39,7 +39,7 @@ class ConsoleConfirmer:
             return None
 
 
-def build_agent(config: Config) -> Agent:
+def build_agent(config: Config, confirmer: Any | None = None) -> Agent:
     """Wire all components together from the config."""
     logger = setup_logging(config)
     audit = AuditLog(config.get("logging.audit_file", "logs/audit.jsonl"))
@@ -60,7 +60,7 @@ def build_agent(config: Config) -> Agent:
         router=router,
         registry=registry,
         policy=policy,
-        confirmer=ConsoleConfirmer(),
+        confirmer=confirmer or ConsoleConfirmer(),
         audit=audit,
         logger=logger,
         context=context,
@@ -154,19 +154,34 @@ def _transcribe(config: Config, wav_path: str) -> int:
     return 0 if text else 1
 
 
-def _voice(config: Config) -> int:
-    """The live loop: mic -> wake word -> VAD -> STT -> agent."""
-    from .audio.capture import Microphone
-    from .audio.session import ListenSettings, VoiceSession
-    from .audio.stt import Transcriber
-    from .audio.vad import SileroVad
-    from .audio.wakeword import WakeWordDetector
+def _say(config: Config, text: str) -> int:
+    """Speak one sentence with Piper and exit."""
+    from .audio.tts import PiperSpeaker
 
     try:
-        agent = build_agent(config)
-    except VoiceAgentError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        speaker = PiperSpeaker(
+            config.get("tts.model_path", "models/piper/en_US-lessac-medium.onnx")
+        )
+    except (OSError, FileNotFoundError) as exc:
+        print(f"could not load piper voice: {exc}", file=sys.stderr)
         return 2
+    speaker.speak(text)
+    return 0
+
+
+def _voice(config: Config) -> int:
+    """The live loop: mic -> wake word -> VAD -> STT -> agent -> TTS."""
+    import numpy as np
+
+    from .audio.capture import Microphone
+    from .audio.confirm import VoiceConfirmer
+    from .audio.session import ListenSettings, VoiceSession, record_once
+    from .audio.stt import Transcriber
+    from .audio.tts import PiperSpeaker
+    from .audio.vad import SileroVad
+    from .audio.wakeword import WakeWordDetector
+    from .kill_switch import KillSwitch
+    from .platform.hotkey import HotkeyListener
 
     settings = ListenSettings(
         sample_rate=int(config.get("audio.sample_rate", 16000)),
@@ -179,6 +194,18 @@ def _voice(config: Config) -> int:
         no_speech_timeout=float(config.get("audio.no_speech_timeout", 5)),
         pre_roll_seconds=float(config.get("audio.pre_roll_seconds", 0.3)),
     )
+
+    kill = KillSwitch()
+    # Filled by VoiceSession with the mic block stream so the confirmer can
+    # record answers from the same stream.
+    blocks_holder: dict = {}
+
+    def record_answer():
+        blocks = blocks_holder.get("blocks")
+        if blocks is None:
+            return np.zeros(0, dtype=np.float32)
+        return record_once(blocks, vad, settings)
+
     try:
         print("loading models...")
         wakeword = WakeWordDetector(
@@ -200,9 +227,35 @@ def _voice(config: Config) -> int:
             beam_size=int(config.get("stt.beam_size", 1)),
             cpu_threads=int(config.get("stt.cpu_threads", 8)),
         )
+        speaker = PiperSpeaker(
+            config.get("tts.model_path", "models/piper/en_US-lessac-medium.onnx"),
+            stop_event=kill.event,
+        )
     except (OSError, ValueError, FileNotFoundError) as exc:
         print(f"could not load audio models: {exc}", file=sys.stderr)
         return 2
+
+    confirmer = VoiceConfirmer(
+        speak=speaker.speak,
+        record_answer=record_answer,
+        transcribe=stt.transcribe,
+        kill_switch=kill,
+    )
+    try:
+        agent = build_agent(config, confirmer=confirmer)
+    except VoiceAgentError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    hotkey = None
+    combo = config.get("kill_switch.hotkey")
+    if combo:
+        try:
+            hotkey = HotkeyListener(str(combo), kill.trigger)
+            hotkey.start_listening()
+        except VoiceAgentError as exc:
+            print(f"warning: kill-switch hotkey unavailable: {exc}", file=sys.stderr)
+            hotkey = None
 
     device = config.get("audio.input_device")
     session = VoiceSession(
@@ -214,10 +267,14 @@ def _voice(config: Config) -> int:
         mic_factory=lambda: Microphone(
             settings.sample_rate, settings.block_size, device
         ),
+        kill_switch=kill,
+        speak=speaker.speak,
+        blocks_holder=blocks_holder,
     )
     print(
         f"listening for '{config.get('wakeword.model', 'hey_jarvis')}' "
-        "- speak the wake word, then your command. Ctrl+C to stop."
+        f"- speak the wake word, then your command. "
+        f"Kill switch: {combo or 'phrase only'} or 'stop listening'. Ctrl+C to stop."
     )
     try:
         session.run()
@@ -226,6 +283,9 @@ def _voice(config: Config) -> int:
     except Exception as exc:  # noqa: BLE001 - PortAudio errors are not OSError
         print(f"audio input failed: {exc}", file=sys.stderr)
         return 2
+    finally:
+        if hotkey is not None:
+            hotkey.stop()
     return 0
 
 
@@ -239,9 +299,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="show what would happen without executing")
     parser.add_argument("--set-pin", action="store_true", help="store the confirmation PIN in the OS keyring")
     parser.add_argument("--verify-audit", action="store_true", help="check the audit log hash chain")
-    parser.add_argument("--voice", action="store_true", help="start the voice loop (mic + wake word)")
+    parser.add_argument("--voice", action="store_true", help="start the voice loop (mic + wake word + TTS)")
     parser.add_argument("--list-devices", action="store_true", help="list audio input devices")
     parser.add_argument("--transcribe", metavar="WAV", help="transcribe a wav file (offline STT test)")
+    parser.add_argument("--say", metavar="TEXT", help="speak text with Piper and exit")
     args = parser.parse_args(argv)
 
     try:
@@ -263,6 +324,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.transcribe:
         return _transcribe(config, args.transcribe)
+    if args.say:
+        return _say(config, args.say)
     if args.voice:
         return _voice(config)
     if args.dry_run:

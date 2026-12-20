@@ -236,6 +236,13 @@ def test_no_route_is_reported(tmp_path, make_config, fake_platform, logger):
     assert "didn't understand" in outcome.message
 
 
+def test_should_cancel_prevents_execution(tmp_path, make_config, fake_platform, logger):
+    agent, executed, _ = build(tmp_path, make_config, fake_platform, logger)
+    outcome = agent.handle("do it", should_cancel=lambda: True)
+    assert executed == []
+    assert outcome.message == "cancelled"
+
+
 def test_every_step_is_audited(tmp_path, make_config, fake_platform, logger):
     agent, _, audit = build(tmp_path, make_config, fake_platform, logger)
     agent.handle("do it")

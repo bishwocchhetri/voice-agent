@@ -14,7 +14,7 @@ NVIDIA GPU (CPU-only).
 | 1 | Scaffold, config, logging, text CLI, GitHub repo | done |
 | 2 | Tool registry + policy engine tests | done |
 | 3 | Mic, wake word, VAD, STT | done |
-| 4 | Piper TTS, spoken confirmations, kill switch | pending |
+| 4 | Piper TTS, spoken confirmations, kill switch | done |
 | 5 | Full voice pipeline + dry-run mode | pending |
 | 6 | Hardening, red-team tests, autostart | pending |
 | 7 | Docs and security model | pending |
@@ -58,14 +58,19 @@ Text mode:
 > quit
 ```
 
-Voice mode (mic + wake word "hey jarvis" + VAD + Whisper):
+Voice mode (mic + wake word "hey jarvis" + VAD + Whisper + Piper):
 
 ```powershell
 .venv\Scripts\voice-agent --voice
 ```
 
+In voice mode, MEDIUM risk actions are confirmed out loud ("say yes or no") and
+HIGH risk actions additionally need the keyboard PIN. The kill switch is the
+global hotkey `ctrl+alt+k` (configurable) or the phrase "stop listening".
+
 Other useful flags: `--list-devices` (audio inputs), `--transcribe file.wav`
-(offline STT check with latency), `--dry-run`, `--set-pin`, `--verify-audit`.
+(offline STT check with latency), `--say "text"` (speak with Piper),
+`--dry-run`, `--set-pin`, `--verify-audit`.
 
 Commands go through the same pipeline in both modes:
 
@@ -112,6 +117,7 @@ Models are not in git (see `.gitignore`); they live under `models/`.
 | Whisper `small.en` (faster-whisper / CTranslate2) | `models/whisper/` | ~484 MB |
 | Silero VAD (ONNX) | `models/silero/silero_vad.onnx` | 2.2 MB |
 | openWakeWord: melspectrogram, embedding, hey_jarvis | `models/openwakeword/` | 3.6 MB |
+| Piper voice `en_US-lessac-medium` | `models/piper/` | 63 MB |
 
 How to download them:
 
@@ -129,6 +135,12 @@ $base = "https://huggingface.co/Younicorn/openWakeWord-ONNX/resolve/main/onnx"
 Invoke-WebRequest "$base/melspectrogram.onnx" -OutFile models\openwakeword\melspectrogram.onnx
 Invoke-WebRequest "$base/embedding_model.onnx" -OutFile models\openwakeword\embedding_model.onnx
 Invoke-WebRequest "$base/wakeword_hey_jarvis.onnx" -OutFile models\openwakeword\hey_jarvis.onnx
+
+# Piper voice
+New-Item -ItemType Directory -Force models\piper | Out-Null
+$piper = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium"
+Invoke-WebRequest "$piper/en_US-lessac-medium.onnx" -OutFile models\piper\en_US-lessac-medium.onnx
+Invoke-WebRequest "$piper/en_US-lessac-medium.onnx.json" -OutFile models\piper\en_US-lessac-medium.onnx.json
 ```
 
 Model paths are configurable in `config.yaml` (`stt.download_root`,

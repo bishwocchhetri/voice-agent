@@ -96,3 +96,28 @@ def test_vad_state_is_reset_between_recordings():
 def test_empty_blocks_do_not_crash(bad_block):
     stream = [bad_block] + blocks(30)
     list(iter_utterances(stream, FakeWakeWord({5}), FakeVad(SPEECH_THEN_SILENCE), SETTINGS))
+
+
+# -- record_once (confirmation answers, no wake word) --------------------------
+
+
+def test_record_once_stops_after_silence():
+    from voice_agent.audio.session import record_once
+
+    audio = record_once(blocks(100), FakeVad(SPEECH_THEN_SILENCE), SETTINGS)
+    frames = len(audio) / 512
+    assert 4 <= frames <= 10
+
+
+def test_record_once_gives_up_when_nobody_speaks():
+    from voice_agent.audio.session import record_once
+
+    audio = record_once(blocks(100), FakeVad([0.0]), SETTINGS)
+    assert len(audio) / 512 <= 16
+
+
+def test_record_once_respects_max_seconds():
+    from voice_agent.audio.session import record_once
+
+    audio = record_once(blocks(200), FakeVad([0.9]), SETTINGS, max_seconds=0.5)
+    assert len(audio) / 512 <= 17

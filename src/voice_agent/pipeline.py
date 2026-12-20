@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 from contextlib import nullcontext
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
 
 from .audit import AuditLog
 from .config import Config
@@ -66,7 +66,12 @@ class Agent:
     def examples(self) -> list[str]:
         return self.router.examples()
 
-    def handle(self, text: str, latency: LatencyTracker | None = None) -> Outcome:
+    def handle(
+        self,
+        text: str,
+        latency: LatencyTracker | None = None,
+        should_cancel: Callable[[], bool] | None = None,
+    ) -> Outcome:
         command = " ".join(text.strip().split())
         self.audit.record("command_heard", text=command, source="text")
         if not command:
@@ -123,6 +128,12 @@ class Agent:
                     text=command, status="error", route=route, decision=decision,
                     message="wrong PIN or locked out - action cancelled",
                 )
+
+        # Last checkpoint before anything touches the OS: the kill switch can
+        # still cancel the action here.
+        if should_cancel is not None and should_cancel():
+            self.audit.record("action_cancelled", tool=spec.name, reason="kill switch")
+            return Outcome(text=command, route=route, decision=decision, message="cancelled")
 
         try:
             with latency.time("tool") if latency else nullcontext():
