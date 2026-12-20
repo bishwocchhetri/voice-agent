@@ -22,16 +22,18 @@ class PiperSpeaker:
         if voice is not None:
             self._voice = voice
             return
-        try:
-            from piper_tts.voice import PiperVoice
-        except ImportError:  # older releases used the 'piper' module name
-            from piper.voice import PiperVoice
 
+        # Check the model first: "voice not found" is the more useful error.
         path = Path(model_path)
         if not path.exists():
             raise FileNotFoundError(
                 f"piper voice not found: {path} (see README: models section)"
             )
+        try:
+            from piper_tts.voice import PiperVoice
+        except ImportError:  # older releases used the 'piper' module name
+            from piper.voice import PiperVoice
+
         self._voice = PiperVoice.load(str(path))
 
     @property

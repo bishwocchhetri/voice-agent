@@ -14,13 +14,15 @@ WINDOW = 512  # samples per frame at 16 kHz
 
 class SileroVad:
     def __init__(self, model_path: str | Path, sample_rate: int = 16000) -> None:
-        import onnxruntime as ort
-
         model = Path(model_path)
+        # Check the model first: "not found" is the useful error even when
+        # onnxruntime is not installed at all.
         if not model.exists():
             raise FileNotFoundError(
                 f"silero VAD model not found: {model} (see README: models section)"
             )
+        import onnxruntime as ort
+
         self._rate = sample_rate
         # One thread is plenty for a 512-sample frame and keeps idle CPU low.
         options = ort.SessionOptions()

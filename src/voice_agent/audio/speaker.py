@@ -29,13 +29,15 @@ class SpeakerVerifier:
         if extractor is not None:
             self._extractor = extractor
         else:
-            import sherpa_onnx
-
             model = Path(model_path)
+            # Check the model first: "not found" is the useful error even when
+            # sherpa-onnx is not installed at all.
             if not model.exists():
                 raise FileNotFoundError(
                     f"speaker model not found: {model} (see README: models section)"
                 )
+            import sherpa_onnx
+
             config = sherpa_onnx.SpeakerEmbeddingExtractorConfig(
                 model=str(model), num_threads=num_threads
             )
