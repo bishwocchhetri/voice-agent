@@ -11,10 +11,25 @@ from pathlib import Path
 from .config import Config
 from .errors import ToolError
 
+# Windows treats some names specially even inside a normal folder.
+_WINDOWS_RESERVED = (
+    {"con", "prn", "aux", "nul"}
+    | {f"com{i}" for i in range(1, 10)}
+    | {f"lpt{i}" for i in range(1, 10)}
+)
+
 
 def normalize_path(raw: str | Path) -> Path:
     """Expand ~ and env vars, then resolve `..`, symlinks and junctions."""
-    return Path(os.path.expandvars(os.path.expanduser(str(raw)))).resolve()
+    path = Path(os.path.expandvars(os.path.expanduser(str(raw)))).resolve()
+    if os.name == "nt":
+        # A colon in the name is an alternate data stream or device syntax
+        # (e.g. `notes.txt:hidden.exe` or `NUL`), which we never allow.
+        if ":" in path.name:
+            raise ToolError(f"path uses Windows alternate data stream syntax: {path}")
+        if path.name.split(".")[0].lower() in _WINDOWS_RESERVED:
+            raise ToolError(f"path uses a reserved Windows device name: {path}")
+    return path
 
 
 def is_blocked(path: Path, config: Config) -> bool:

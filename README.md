@@ -12,7 +12,7 @@ NVIDIA GPU (CPU-only).
 | Phase | Scope | Status |
 |-------|-------|--------|
 | 1 | Scaffold, config, logging, text CLI, GitHub repo | done |
-| 2 | Tool registry + policy engine tests | pending |
+| 2 | Tool registry + policy engine tests | done |
 | 3 | Mic, wake word, VAD, STT | pending |
 | 4 | Piper TTS, spoken confirmations, kill switch | pending |
 | 5 | Full voice pipeline + dry-run mode | pending |

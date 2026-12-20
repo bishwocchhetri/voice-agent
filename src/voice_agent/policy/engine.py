@@ -116,9 +116,11 @@ class PolicyEngine:
 
     def _paths_ok(self, args: dict[str, Any]) -> bool:
         # Defense in depth: tools check paths too, but policy refuses first.
-        path = args.get("path")
-        if not isinstance(path, str):
+        if "path" not in args:
             return True
+        path = args["path"]
+        if not isinstance(path, str):
+            return False
         try:
             resolve_allowed_path(path, self._config)
         except ToolError:
