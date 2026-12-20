@@ -126,6 +126,109 @@ def _repl(agent: Agent) -> int:
             print(outcome.message)
 
 
+def _transcribe(config: Config, wav_path: str) -> int:
+    """Offline STT check with honest per-stage latency."""
+    from .audio.stt import Transcriber
+    from .audio.wav import load_wav
+    from .latency import LatencyTracker
+
+    try:
+        audio = load_wav(wav_path)
+    except (OSError, ValueError) as exc:
+        print(f"could not read {wav_path}: {exc}", file=sys.stderr)
+        return 2
+    tracker = LatencyTracker()
+    with tracker.time("model_load"):
+        transcriber = Transcriber(
+            model_size=str(config.get("stt.model", "small.en")),
+            device=str(config.get("stt.device", "cpu")),
+            compute_type=str(config.get("stt.compute_type", "int8")),
+            download_root=config.get("stt.download_root"),
+            beam_size=int(config.get("stt.beam_size", 1)),
+            cpu_threads=int(config.get("stt.cpu_threads", 8)),
+        )
+    with tracker.time("stt"):
+        text = transcriber.transcribe(audio)
+    print(f"text: {text}")
+    print(f"audio: {len(audio) / 16000:.2f}s | latency: {tracker.format()}")
+    return 0 if text else 1
+
+
+def _voice(config: Config) -> int:
+    """The live loop: mic -> wake word -> VAD -> STT -> agent."""
+    from .audio.capture import Microphone
+    from .audio.session import ListenSettings, VoiceSession
+    from .audio.stt import Transcriber
+    from .audio.vad import SileroVad
+    from .audio.wakeword import WakeWordDetector
+
+    try:
+        agent = build_agent(config)
+    except VoiceAgentError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    settings = ListenSettings(
+        sample_rate=int(config.get("audio.sample_rate", 16000)),
+        block_size=int(config.get("audio.block_size", 512)),
+        wakeword_threshold=float(config.get("wakeword.threshold", 0.5)),
+        vad_threshold=float(config.get("vad.threshold", 0.5)),
+        silence_seconds=float(config.get("audio.silence_seconds", 0.8)),
+        min_speech_seconds=float(config.get("audio.min_speech_seconds", 0.25)),
+        max_record_seconds=float(config.get("audio.max_record_seconds", 15)),
+        no_speech_timeout=float(config.get("audio.no_speech_timeout", 5)),
+        pre_roll_seconds=float(config.get("audio.pre_roll_seconds", 0.3)),
+    )
+    try:
+        print("loading models...")
+        wakeword = WakeWordDetector(
+            model=str(config.get("wakeword.model", "hey_jarvis")),
+            threshold=settings.wakeword_threshold,
+            model_path=config.get("wakeword.model_path"),
+            melspec_path=config.get("wakeword.melspec_path"),
+            embedding_path=config.get("wakeword.embedding_path"),
+        )
+        vad = SileroVad(
+            config.get("vad.model_path", "models/silero/silero_vad.onnx"),
+            settings.sample_rate,
+        )
+        stt = Transcriber(
+            model_size=str(config.get("stt.model", "small.en")),
+            device=str(config.get("stt.device", "cpu")),
+            compute_type=str(config.get("stt.compute_type", "int8")),
+            download_root=config.get("stt.download_root"),
+            beam_size=int(config.get("stt.beam_size", 1)),
+            cpu_threads=int(config.get("stt.cpu_threads", 8)),
+        )
+    except (OSError, ValueError, FileNotFoundError) as exc:
+        print(f"could not load audio models: {exc}", file=sys.stderr)
+        return 2
+
+    device = config.get("audio.input_device")
+    session = VoiceSession(
+        agent=agent,
+        wakeword=wakeword,
+        vad=vad,
+        stt=stt,
+        settings=settings,
+        mic_factory=lambda: Microphone(
+            settings.sample_rate, settings.block_size, device
+        ),
+    )
+    print(
+        f"listening for '{config.get('wakeword.model', 'hey_jarvis')}' "
+        "- speak the wake word, then your command. Ctrl+C to stop."
+    )
+    try:
+        session.run()
+    except KeyboardInterrupt:
+        print("\nstopped")
+    except Exception as exc:  # noqa: BLE001 - PortAudio errors are not OSError
+        print(f"audio input failed: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="voice-agent",
@@ -136,6 +239,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="show what would happen without executing")
     parser.add_argument("--set-pin", action="store_true", help="store the confirmation PIN in the OS keyring")
     parser.add_argument("--verify-audit", action="store_true", help="check the audit log hash chain")
+    parser.add_argument("--voice", action="store_true", help="start the voice loop (mic + wake word)")
+    parser.add_argument("--list-devices", action="store_true", help="list audio input devices")
+    parser.add_argument("--transcribe", metavar="WAV", help="transcribe a wav file (offline STT test)")
     args = parser.parse_args(argv)
 
     try:
@@ -150,6 +256,15 @@ def main(argv: list[str] | None = None) -> int:
         ok, message = AuditLog.verify(config.get("logging.audit_file", "logs/audit.jsonl"))
         print(("audit OK: " if ok else "AUDIT FAILED: ") + message)
         return 0 if ok else 1
+    if args.list_devices:
+        from .audio.capture import list_input_devices
+
+        print(list_input_devices())
+        return 0
+    if args.transcribe:
+        return _transcribe(config, args.transcribe)
+    if args.voice:
+        return _voice(config)
     if args.dry_run:
         config.data.setdefault("agent", {})["dry_run"] = True
 

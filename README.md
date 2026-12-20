@@ -13,7 +13,7 @@ NVIDIA GPU (CPU-only).
 |-------|-------|--------|
 | 1 | Scaffold, config, logging, text CLI, GitHub repo | done |
 | 2 | Tool registry + policy engine tests | done |
-| 3 | Mic, wake word, VAD, STT | pending |
+| 3 | Mic, wake word, VAD, STT | done |
 | 4 | Piper TTS, spoken confirmations, kill switch | pending |
 | 5 | Full voice pipeline + dry-run mode | pending |
 | 6 | Hardening, red-team tests, autostart | pending |
@@ -30,9 +30,11 @@ NVIDIA GPU (CPU-only).
 ```powershell
 cd ~/voice-agent
 python -m venv .venv
-.venv\Scripts\pip install -e ".[dev]"
+.venv\Scripts\pip install -e ".[dev,audio]"
 copy config.example.yaml config.yaml   # then edit it
 ```
+
+(The audio stack needs Python <= 3.14 for prebuilt wheels; this venv uses 3.13.)
 
 Set a confirmation PIN for high-risk actions (stored in the Windows Credential
 Manager, never in the repo):
@@ -41,7 +43,9 @@ Manager, never in the repo):
 .venv\Scripts\voice-agent --set-pin
 ```
 
-## Usage (text mode)
+## Usage
+
+Text mode:
 
 ```powershell
 .venv\Scripts\voice-agent
@@ -54,10 +58,19 @@ Manager, never in the repo):
 > quit
 ```
 
-Commands go through the same pipeline the voice mode will use:
+Voice mode (mic + wake word "hey jarvis" + VAD + Whisper):
+
+```powershell
+.venv\Scripts\voice-agent --voice
+```
+
+Other useful flags: `--list-devices` (audio inputs), `--transcribe file.wav`
+(offline STT check with latency), `--dry-run`, `--set-pin`, `--verify-audit`.
+
+Commands go through the same pipeline in both modes:
 
 ```
-text -> router (rules first) -> policy engine -> tool executor -> result
+text/voice -> router (rules first) -> policy engine -> tool executor -> result
 ```
 
 The router never executes anything. The policy engine is plain deterministic
@@ -92,5 +105,31 @@ python scripts\secret_scan.py   # scans staged files, exits 1 on findings
 
 ## Models
 
-Models are not in git (see `.gitignore`). Download instructions and sizes will
-be added with the audio phases; they are stored under `models/`.
+Models are not in git (see `.gitignore`); they live under `models/`.
+
+| Model | Path | Size |
+|-------|------|------|
+| Whisper `small.en` (faster-whisper / CTranslate2) | `models/whisper/` | ~484 MB |
+| Silero VAD (ONNX) | `models/silero/silero_vad.onnx` | 2.2 MB |
+| openWakeWord: melspectrogram, embedding, hey_jarvis | `models/openwakeword/` | 3.6 MB |
+
+How to download them:
+
+```powershell
+# Whisper (HuggingFace)
+.venv\Scripts\python -c "from faster_whisper import WhisperModel; WhisperModel('small.en', device='cpu', compute_type='int8', download_root='models/whisper')"
+
+# Silero VAD (ONNX)
+New-Item -ItemType Directory -Force models\silero | Out-Null
+Invoke-WebRequest "https://cdn.jsdelivr.net/gh/snakers4/silero-vad@master/src/silero_vad/data/silero_vad.onnx" -OutFile models\silero\silero_vad.onnx
+
+# openWakeWord ONNX models (melspectrogram, embedding_model, hey_jarvis)
+New-Item -ItemType Directory -Force models\openwakeword | Out-Null
+$base = "https://huggingface.co/Younicorn/openWakeWord-ONNX/resolve/main/onnx"
+Invoke-WebRequest "$base/melspectrogram.onnx" -OutFile models\openwakeword\melspectrogram.onnx
+Invoke-WebRequest "$base/embedding_model.onnx" -OutFile models\openwakeword\embedding_model.onnx
+Invoke-WebRequest "$base/wakeword_hey_jarvis.onnx" -OutFile models\openwakeword\hey_jarvis.onnx
+```
+
+Model paths are configurable in `config.yaml` (`stt.download_root`,
+`vad.model_path`, `wakeword.*_path`).

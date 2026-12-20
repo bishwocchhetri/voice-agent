@@ -1,16 +1,18 @@
 """The command pipeline: route -> validate -> policy -> confirm -> execute.
 
-This is the same path voice input will use later; phase 1 feeds it typed text.
+This is the same path voice input uses; phase 1 feeds it typed text.
 """
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 from .audit import AuditLog
 from .config import Config
 from .errors import StopListening, ToolError
+from .latency import LatencyTracker
 from .policy.engine import Decision, PolicyEngine
 from .router import Route, Router
 from .tools.base import ToolContext, ToolResult, ToolSpec
@@ -64,7 +66,7 @@ class Agent:
     def examples(self) -> list[str]:
         return self.router.examples()
 
-    def handle(self, text: str) -> Outcome:
+    def handle(self, text: str, latency: LatencyTracker | None = None) -> Outcome:
         command = " ".join(text.strip().split())
         self.audit.record("command_heard", text=command, source="text")
         if not command:
@@ -73,7 +75,8 @@ class Agent:
             self.audit.record("kill_switch", text=command)
             raise StopListening(command)
 
-        route = self.router.route(command)
+        with latency.time("router") if latency else nullcontext():
+            route = self.router.route(command)
         if route is None:
             self.audit.record("no_match", text=command)
             return Outcome(
@@ -90,7 +93,8 @@ class Agent:
             return Outcome(text=command, status="error", route=route, message=f"invalid command: {exc}")
 
         self.audit.record("tool_call_planned", tool=spec.name, args=args, source=route.source)
-        decision = self.policy.decide(spec, args)
+        with latency.time("policy") if latency else nullcontext():
+            decision = self.policy.decide(spec, args)
         self.audit.record(
             "policy_decision", tool=spec.name, args=args, level=decision.level, reason=decision.reason
         )
@@ -121,7 +125,8 @@ class Agent:
                 )
 
         try:
-            result = spec.handler(self.context, args)
+            with latency.time("tool") if latency else nullcontext():
+                result = spec.handler(self.context, args)
         except ToolError as exc:
             result = ToolResult(ok=False, message=str(exc))
         except Exception:  # noqa: BLE001 - a broken tool must never crash the loop

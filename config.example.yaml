@@ -57,15 +57,34 @@ llm:
 stt:
   backend: faster-whisper
   model: small.en
-  device: auto # auto | cpu | cuda
+  device: cpu # no NVIDIA GPU on this laptop; use cuda + float16 only if one exists
   compute_type: int8
+  beam_size: 1
+  cpu_threads: 8 # half of the 16 logical cores measured fastest on this CPU
+  download_root: models/whisper
+
+audio:
+  input_device: null # null = system default; see --list-devices
+  sample_rate: 16000
+  block_size: 512 # 32 ms frames for the VAD
+  pre_roll_seconds: 0.3
+  silence_seconds: 0.8 # stop recording after this much silence
+  min_speech_seconds: 0.25
+  max_record_seconds: 15
+  no_speech_timeout: 5
 
 wakeword:
   backend: openwakeword
   model: hey_jarvis
+  threshold: 0.5
+  model_path: models/openwakeword/hey_jarvis.onnx
+  melspec_path: models/openwakeword/melspectrogram.onnx
+  embedding_path: models/openwakeword/embedding_model.onnx
 
 vad:
-  backend: silero
+  backend: silero-onnx
+  model_path: models/silero/silero_vad.onnx
+  threshold: 0.5
 
 tts:
   backend: piper
