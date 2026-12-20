@@ -15,7 +15,7 @@ NVIDIA GPU (CPU-only).
 | 2 | Tool registry + policy engine tests | done |
 | 3 | Mic, wake word, VAD, STT | done |
 | 4 | Piper TTS, spoken confirmations, kill switch | done |
-| 5 | Full voice pipeline + dry-run mode | pending |
+| 5 | Full voice pipeline + dry-run mode | done |
 | 6 | Hardening, red-team tests, autostart | pending |
 | 7 | Docs and security model | pending |
 
@@ -107,6 +107,32 @@ Known limitations are documented in phase 7.
 .venv\Scripts\pytest
 python scripts\secret_scan.py   # scans staged files, exits 1 on findings
 ```
+
+## LLM fallback (optional)
+
+Simple commands are matched by rules and never touch a model. Ambiguous
+commands can fall back to a local LLM through [Ollama](https://ollama.com)
+(fully local, no cloud):
+
+```powershell
+# install Ollama, then pull a small tool-calling model
+ollama pull qwen2.5:3b
+```
+
+Enable it in `config.yaml`:
+
+```yaml
+llm:
+  enabled: true
+  provider: ollama
+  model: qwen2.5:3b
+  base_url: http://127.0.0.1:11434 # must be local
+```
+
+The LLM is asked for constrained JSON (`{"tool": ..., "args": {...}}`), its
+tool name must be one of the registered tools, the arguments are validated
+against the tool schema, and the policy engine still decides whether anything
+runs. If Ollama is down, the command is simply reported as not understood.
 
 ## Models
 

@@ -54,7 +54,7 @@ def build_agent(config: Config, confirmer: Any | None = None) -> Agent:
         dry_run=config.dry_run,
     )
     policy = PolicyEngine(config, audit)
-    router = Router(config)
+    router = Router(config, registry.specs())
     return Agent(
         config=config,
         router=router,
@@ -85,13 +85,17 @@ def _set_pin() -> int:
 
 
 def _run_once(agent: Agent, command: str) -> int:
+    from .latency import LatencyTracker
+
+    tracker = LatencyTracker()
     try:
-        outcome = agent.handle(command)
+        outcome = agent.handle(command, latency=tracker)
     except StopListening:
         print("kill switch: stopped")
         return 0
     if outcome.message:
         print(outcome.message)
+    print(f"latency: {tracker.format()}")
     return 0 if outcome.status != "error" else 1
 
 

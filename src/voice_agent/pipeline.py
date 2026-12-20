@@ -80,8 +80,8 @@ class Agent:
             self.audit.record("kill_switch", text=command)
             raise StopListening(command)
 
-        with latency.time("router") if latency else nullcontext():
-            route = self.router.route(command)
+        # Routing times its own stages ("router", then "llm" if the rules miss).
+        route = self.router.route(command, latency=latency)
         if route is None:
             self.audit.record("no_match", text=command)
             return Outcome(

@@ -49,10 +49,11 @@ policy:
   lockout_seconds: 300
 
 llm:
-  enabled: false # phase 1 uses rules only
+  enabled: false # rules run first; the LLM only sees commands they missed
   provider: ollama
   model: qwen2.5:3b
   base_url: http://127.0.0.1:11434 # must be localhost
+  timeout_seconds: 20
 
 stt:
   backend: faster-whisper

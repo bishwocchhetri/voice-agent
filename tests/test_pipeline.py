@@ -26,7 +26,7 @@ class StubRouter:
     def __init__(self, route):
         self._route = route
 
-    def route(self, text):
+    def route(self, text, latency=None):
         return self._route
 
     def examples(self):
