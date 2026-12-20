@@ -98,6 +98,98 @@ def test_empty_blocks_do_not_crash(bad_block):
     list(iter_utterances(stream, FakeWakeWord({5}), FakeVad(SPEECH_THEN_SILENCE), SETTINGS))
 
 
+# -- VoiceSession with speaker verification ------------------------------------
+
+
+class FakeMic:
+    def __init__(self, stream_blocks):
+        self._stream = stream_blocks
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        return False
+
+    def blocks(self):
+        yield from self._stream
+
+
+class WakeOnce:
+    def __init__(self):
+        self.fired = False
+
+    def score(self, chunk):
+        if self.fired:
+            return 0.0
+        self.fired = True
+        return 1.0
+
+
+class SpeechThenSilenceVad:
+    def __init__(self):
+        self.calls = 0
+
+    def probability(self, chunk):
+        self.calls += 1
+        return 0.9 if self.calls <= 3 else 0.0
+
+    def reset(self):
+        pass
+
+
+class RecordingStt:
+    def __init__(self):
+        self.calls = []
+
+    def transcribe(self, audio):
+        self.calls.append(audio)
+        return "volume up"
+
+
+class RecordingAgent:
+    def __init__(self):
+        self.handled = []
+
+    def handle(self, text, latency=None, should_cancel=None):
+        from voice_agent.pipeline import Outcome
+
+        self.handled.append(text)
+        return Outcome(text=text, status="ok", message="")
+
+
+def _session(verify_speaker):
+    from voice_agent.audio.session import VoiceSession
+
+    stt, agent = RecordingStt(), RecordingAgent()
+    session = VoiceSession(
+        agent=agent,
+        wakeword=WakeOnce(),
+        vad=SpeechThenSilenceVad(),
+        stt=stt,
+        settings=SETTINGS,
+        mic_factory=lambda: FakeMic(blocks(60)),
+        verify_speaker=verify_speaker,
+    )
+    return session, stt, agent
+
+
+def test_unverified_voice_never_reaches_stt():
+    heard = []
+    session, stt, agent = _session(lambda audio: heard.append(audio) or False)
+    session.run()  # must terminate when the stream ends
+    assert len(heard) == 1
+    assert stt.calls == []
+    assert agent.handled == []
+
+
+def test_verified_voice_reaches_the_agent():
+    session, stt, agent = _session(lambda audio: True)
+    session.run()
+    assert len(stt.calls) == 1
+    assert agent.handled == ["volume up"]
+
+
 # -- record_once (confirmation answers, no wake word) --------------------------
 
 

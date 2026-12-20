@@ -96,6 +96,7 @@ Other flags:
 | `--say "text"` | speak text with Piper |
 | `--list-devices` | list audio input devices |
 | `--transcribe file.wav` | offline STT check with latency |
+| `--enroll-speaker [WAV...]` | enroll your voice (records from the mic, or from wav files) |
 | `--set-pin` | store the confirmation PIN in the OS keyring |
 | `--verify-audit` | check the audit log hash chain |
 | `--audit-tail N` | verify and show the last N audit records |
@@ -119,6 +120,7 @@ Models are not in git (see `.gitignore`); they live under `models/`.
 | Silero VAD (ONNX) | `models/silero/silero_vad.onnx` | 2.2 MB |
 | openWakeWord: melspectrogram, embedding, hey_jarvis | `models/openwakeword/` | 3.6 MB |
 | Piper voice `en_US-lessac-medium` | `models/piper/` | 63 MB |
+| Speaker embedding (WeSpeaker CAM++ VoxCeleb) | `models/speaker/` | 29 MB |
 | Ollama `qwen2.5:3b` (optional LLM fallback) | managed by Ollama | ~2 GB |
 
 How to download them:
@@ -143,6 +145,10 @@ New-Item -ItemType Directory -Force models\piper | Out-Null
 $piper = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium"
 Invoke-WebRequest "$piper/en_US-lessac-medium.onnx" -OutFile models\piper\en_US-lessac-medium.onnx
 Invoke-WebRequest "$piper/en_US-lessac-medium.onnx.json" -OutFile models\piper\en_US-lessac-medium.onnx.json
+
+# Speaker embedding model (for optional speaker verification)
+New-Item -ItemType Directory -Force models\speaker | Out-Null
+Invoke-WebRequest "https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/main/wespeaker_en_voxceleb_CAM++_LM.onnx" -OutFile models\speaker\wespeaker_en_voxceleb_CAM++_LM.onnx
 ```
 
 ## LLM fallback (optional)
@@ -210,6 +216,10 @@ Ollama is down, the command is simply reported as not understood.
 | `vad.model_path`, `vad.threshold` | Silero ONNX file and speech threshold |
 | `tts.model_path` | Piper voice file |
 | `kill_switch.hotkey` | Global hotkey, e.g. `ctrl+alt+k` |
+| `speaker_verification.enabled` | Accept only the enrolled voice |
+| `speaker_verification.model_path` | Speaker embedding ONNX model |
+| `speaker_verification.profile_path` | Enrolled profile (biometric data, git-ignored) |
+| `speaker_verification.threshold` | Cosine similarity threshold (0.7 default) |
 | `tools.run_shell.enabled` | Enable the HIGH risk shell tool (off by default) |
 | `tools.run_shell.allowed_commands` | Exact argv lists, addressed by name |
 
@@ -287,6 +297,9 @@ engine, not by the tool.
 - **Kill switch:** global hotkey (`ctrl+alt+k`) and the phrase "stop listening"
   halt recording, stop TTS playback and cancel a pending action at the last
   checkpoint.
+- **Speaker verification (optional):** a WeSpeaker embeddings model checks that
+  commands and confirmation answers come from the enrolled voice. Off by
+  default; enroll with `--enroll-speaker`.
 - **Rate limiting and lockout:** actions are rate limited; repeated wrong PINs
   lock all actions out for a while.
 - **Audit log:** append-only, hash-chained JSONL of every command, planned tool
@@ -306,8 +319,9 @@ scoped allowed folders.
 ### Known limitations
 
 - Windows is the only platform implementation (others fail with a clear error).
-- No speaker verification yet: a replay of your voice can satisfy a MEDIUM
-  confirmation. HIGH actions still require the keyboard PIN.
+- Speaker verification is optional and off by default. It compares voice
+  embeddings, so a replay of your own voice still matches - it guards against
+  another voice, not a recording. HIGH actions still require the keyboard PIN.
 - The PIN protects against voice spoofing, not against someone who already has
   access to your unlocked session (the keyring is readable by your user).
 - The LLM can misroute ambiguous commands; every proposal is still validated

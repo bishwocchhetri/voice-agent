@@ -51,11 +51,13 @@ class VoiceConfirmer:
         record_answer: Callable[[], Any],
         transcribe: Callable[[Any], str],
         kill_switch=None,
+        verify_speaker: Callable[[Any], bool] | None = None,
     ) -> None:
         self._speak = speak
         self._record_answer = record_answer
         self._transcribe = transcribe
         self._kill = kill_switch
+        self._verify_speaker = verify_speaker
 
     def _killed(self) -> bool:
         return self._kill is not None and self._kill.is_set()
@@ -67,6 +69,11 @@ class VoiceConfirmer:
         audio = self._record_answer()
         if self._killed():
             return False
+        # The answer must come from the enrolled voice, not just any voice.
+        if self._verify_speaker is not None and len(audio):
+            if not self._verify_speaker(audio):
+                self._speak("I don't recognize that voice. Cancelling.")
+                return False
         text = self._transcribe(audio) if len(audio) else ""
         if any(hint in text.lower() for hint in _KILL_HINTS):
             if self._kill is not None:

@@ -95,6 +95,12 @@ tts:
 kill_switch:
   hotkey: ctrl+alt+k # global hotkey; the phrase "stop listening" also works
 
+speaker_verification:
+  enabled: false # accept only your enrolled voice (run --enroll-speaker)
+  model_path: models/speaker/wespeaker_en_voxceleb_CAM++_LM.onnx
+  profile_path: models/speaker/profile.npy # biometric data: git-ignored
+  threshold: 0.7 # cosine similarity; same voice ~0.8+, different voice ~0.1
+
 tools:
   run_shell:
     enabled: false # HIGH risk, off by default

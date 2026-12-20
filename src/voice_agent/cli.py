@@ -189,6 +189,71 @@ def _say(config: Config, text: str) -> int:
     return 0
 
 
+def _enroll_speaker(config: Config, wav_files: list[str]) -> int:
+    """Enroll the user's voice for speaker verification."""
+    from .audio.speaker import SpeakerVerifier
+    from .audio.wav import load_wav
+
+    try:
+        verifier = SpeakerVerifier(
+            model_path=config.get(
+                "speaker_verification.model_path",
+                "models/speaker/wespeaker_en_voxceleb_CAM++_LM.onnx",
+            ),
+            profile_path=config.get("speaker_verification.profile_path", "models/speaker/profile.npy"),
+            threshold=float(config.get("speaker_verification.threshold", 0.7)),
+        )
+    except (OSError, ValueError) as exc:
+        print(f"could not load speaker model: {exc}", file=sys.stderr)
+        return 2
+
+    if wav_files:
+        utterances = []
+        for wav in wav_files:
+            try:
+                utterances.append(load_wav(wav))
+            except (OSError, ValueError) as exc:
+                print(f"could not read {wav}: {exc}", file=sys.stderr)
+                return 2
+    else:
+        from .audio.capture import Microphone
+        from .audio.session import ListenSettings, record_once
+        from .audio.vad import SileroVad
+
+        settings = ListenSettings(
+            sample_rate=int(config.get("audio.sample_rate", 16000)),
+            block_size=int(config.get("audio.block_size", 512)),
+            silence_seconds=float(config.get("audio.silence_seconds", 0.8)),
+            min_speech_seconds=float(config.get("audio.min_speech_seconds", 0.25)),
+            no_speech_timeout=float(config.get("audio.no_speech_timeout", 5)),
+        )
+        try:
+            vad = SileroVad(config.get("vad.model_path", "models/silero/silero_vad.onnx"), settings.sample_rate)
+        except (OSError, FileNotFoundError) as exc:
+            print(f"could not load VAD model: {exc}", file=sys.stderr)
+            return 2
+        utterances = []
+        try:
+            with Microphone(
+                settings.sample_rate, settings.block_size, config.get("audio.input_device")
+            ) as mic:
+                mic_blocks = mic.blocks()
+                for index in range(3):
+                    print(f"Say a short sentence ({index + 1}/3)...")
+                    utterances.append(record_once(mic_blocks, vad, settings, max_seconds=8))
+        except Exception as exc:  # noqa: BLE001 - PortAudio errors are not OSError
+            print(f"audio input failed: {exc}", file=sys.stderr)
+            return 2
+
+    try:
+        verifier.enroll(utterances)
+    except ValueError as exc:
+        print(f"could not enroll: {exc}", file=sys.stderr)
+        return 2
+    print(f"Speaker profile saved to {verifier.profile_path}")
+    return 0
+
+
 def _voice(config: Config) -> int:
     """The live loop: mic -> wake word -> VAD -> STT -> agent -> TTS."""
     import numpy as np
@@ -251,6 +316,27 @@ def _voice(config: Config) -> int:
             config.get("tts.model_path", "models/piper/en_US-lessac-medium.onnx"),
             stop_event=kill.event,
         )
+        verifier = None
+        if config.get("speaker_verification.enabled", False):
+            from .audio.speaker import SpeakerVerifier
+
+            verifier = SpeakerVerifier(
+                model_path=config.get(
+                    "speaker_verification.model_path",
+                    "models/speaker/wespeaker_en_voxceleb_CAM++_LM.onnx",
+                ),
+                profile_path=config.get(
+                    "speaker_verification.profile_path", "models/speaker/profile.npy"
+                ),
+                threshold=float(config.get("speaker_verification.threshold", 0.7)),
+            )
+            if not verifier.enrolled:
+                print(
+                    "speaker verification is enabled but no profile is enrolled "
+                    "- run --enroll-speaker first",
+                    file=sys.stderr,
+                )
+                return 2
     except (OSError, ValueError, FileNotFoundError) as exc:
         print(f"could not load audio models: {exc}", file=sys.stderr)
         return 2
@@ -260,6 +346,7 @@ def _voice(config: Config) -> int:
         record_answer=record_answer,
         transcribe=stt.transcribe,
         kill_switch=kill,
+        verify_speaker=verifier.verify if verifier else None,
     )
     try:
         agent = build_agent(config, confirmer=confirmer)
@@ -290,6 +377,7 @@ def _voice(config: Config) -> int:
         kill_switch=kill,
         speak=speaker.speak,
         blocks_holder=blocks_holder,
+        verify_speaker=verifier.verify if verifier else None,
     )
     print(
         f"listening for '{config.get('wakeword.model', 'hey_jarvis')}' "
@@ -324,6 +412,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--list-devices", action="store_true", help="list audio input devices")
     parser.add_argument("--transcribe", metavar="WAV", help="transcribe a wav file (offline STT test)")
     parser.add_argument("--say", metavar="TEXT", help="speak text with Piper and exit")
+    parser.add_argument(
+        "--enroll-speaker",
+        nargs="*",
+        metavar="WAV",
+        help="enroll your voice for speaker verification (records from the mic, or uses the given wav files)",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -349,6 +443,8 @@ def main(argv: list[str] | None = None) -> int:
         return _transcribe(config, args.transcribe)
     if args.say:
         return _say(config, args.say)
+    if args.enroll_speaker is not None:
+        return _enroll_speaker(config, args.enroll_speaker)
     if args.voice:
         return _voice(config)
     if args.dry_run:

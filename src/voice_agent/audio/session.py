@@ -170,6 +170,7 @@ class VoiceSession:
         kill_switch: KillSwitch | None = None,
         speak: Callable[[str], None] | None = None,
         blocks_holder: dict[str, Any] | None = None,
+        verify_speaker: Callable[[np.ndarray], bool] | None = None,
     ) -> None:
         self._agent = agent
         self._wakeword = wakeword
@@ -179,6 +180,7 @@ class VoiceSession:
         self._mic_factory = mic_factory
         self._kill = kill_switch or KillSwitch()
         self._speak = speak
+        self._verify_speaker = verify_speaker
         # Lets the CLI's confirmer record answers from the same mic stream.
         self._blocks_holder = blocks_holder
 
@@ -206,6 +208,15 @@ class VoiceSession:
                     if self._kill.is_set():
                         break
                     tracker = LatencyTracker()
+                    # Speaker check happens before the audio is even transcribed.
+                    if self._verify_speaker is not None:
+                        with tracker.time("speaker"):
+                            trusted = self._verify_speaker(utterance)
+                        if not trusted:
+                            print("ignoring: voice does not match the enrolled speaker")
+                            if self._speak:
+                                self._speak("I don't recognize that voice.")
+                            continue
                     with tracker.time("stt"):
                         text = self._stt.transcribe(utterance)
                     if not text:
@@ -226,3 +237,7 @@ class VoiceSession:
                         with tracker.time("tts"):
                             self._speak(outcome.message[:300])
                     print(f"latency: {tracker.format()}")
+                # The inner loop only ends early on a kill switch; otherwise
+                # the mic stream itself ended, so stop instead of spinning.
+                if not self._kill.is_set():
+                    break
