@@ -1,0 +1,79 @@
+# voice-agent configuration
+# Copy to config.yaml and edit. config.yaml is git-ignored.
+# Secrets (the confirmation PIN) are NOT stored here - they live in the OS
+# keyring. See README.md.
+
+agent:
+  name: voice-agent
+  # dry_run prints planned actions without executing them (phase 5)
+  dry_run: false
+
+logging:
+  level: INFO
+  # Structured JSON logs and the append-only audit log (both git-ignored)
+  file: logs/agent.jsonl
+  audit_file: logs/audit.jsonl
+  console_format: text # text | json
+  max_bytes: 10485760
+  backups: 3
+
+paths:
+  # File tools may only touch these folders.
+  allowed_folders:
+    - ~/Documents/voice-agent
+  notes_folder: ~/Documents/voice-agent/notes
+  screenshots_folder: ~/Documents/voice-agent/screenshots
+  # Always refused, even when inside an allowed folder.
+  blocked_folders:
+    - ~/.ssh
+    - ~/.aws
+    - ~/.config
+    - ~/AppData
+    - C:/Windows
+    - C:/Program Files
+    - ~/AppData/Local/Google/Chrome/User Data
+    - ~/AppData/Roaming/Mozilla/Firefox
+
+# Allowlisted applications. Only these can be opened.
+apps:
+  chrome:
+    command: ["C:/Program Files/Google/Chrome/Application/chrome.exe"]
+  notepad:
+    command: ["notepad.exe"]
+  calculator:
+    command: ["calc.exe"]
+
+policy:
+  rate_limit_per_minute: 30
+  failed_pin_lockout: 3
+  lockout_seconds: 300
+
+llm:
+  enabled: false # phase 1 uses rules only
+  provider: ollama
+  model: qwen2.5:3b
+  base_url: http://127.0.0.1:11434 # must be localhost
+
+stt:
+  backend: faster-whisper
+  model: small.en
+  device: auto # auto | cpu | cuda
+  compute_type: int8
+
+wakeword:
+  backend: openwakeword
+  model: hey_jarvis
+
+vad:
+  backend: silero
+
+tts:
+  backend: piper
+  voice: en_US-lessac-medium
+
+tools:
+  run_shell:
+    enabled: false # HIGH risk, off by default
+    # Only these exact argv lists can run, selected by name.
+    allowed_commands:
+      disk_free: ["powershell", "-NoProfile", "-Command", "Get-PSDrive C | Select-Object Free"]

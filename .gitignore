@@ -1,0 +1,48 @@
+# Secrets and local configuration
+.env
+.env.*
+secrets/
+*keyring*
+config.yaml
+config.local.yaml
+*.pem
+*.key
+*.p12
+
+# Models and downloaded model files
+models/
+*.bin
+*.onnx
+*.gguf
+*.pt
+*.safetensors
+
+# Audio recordings
+recordings/
+*.wav
+*.mp3
+*.flac
+
+# Logs and audit trail
+logs/
+*.log
+audit*.jsonl
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# Screenshots and personal data
+screenshots/
+notes/
+reminders.json
+
+# OS noise
+.DS_Store
+Thumbs.db
