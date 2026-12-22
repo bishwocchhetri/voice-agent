@@ -4,6 +4,8 @@ A fully local, voice-controlled assistant for this laptop. Nothing leaves the
 machine: no cloud APIs, no telemetry, and all inference runs locally. The core
 works with the network off.
 
+Built by [Bishwojit Chhetri](https://github.com/bishwocchhetri) · [portfolio](https://portfolio-27-two.vercel.app) · [LinkedIn](https://www.linkedin.com/in/bishwojit-mahatara-kshetri-55a265298/)
+
 Tested on Windows 11 with a 13th Gen Intel Core i7-13620H, 16 GB RAM and no
 NVIDIA GPU (CPU-only, int8).
 
@@ -86,6 +88,18 @@ HIGH risk actions additionally need the keyboard PIN - voice alone never
 authorizes a HIGH risk action. The kill switch is the global hotkey
 `ctrl+alt+k` (configurable) or the phrase "stop listening".
 
+Desktop app (chat window with the same pipeline, typed commands and the voice
+loop in one place):
+
+```powershell
+.venv\Scripts\voice-agent-gui        # or: .venv\Scripts\voice-agent --gui
+```
+
+The window starts the mic automatically (`gui.auto_start_voice: false` in
+config.yaml turns that off), shows the transcript, the tool and risk level of
+every action, and asks for confirmation with dialogs instead of the terminal.
+STOP cancels the current action; the "Stop mic" toggle ends the voice loop.
+
 Other flags:
 
 | Flag | Purpose |
@@ -93,6 +107,8 @@ Other flags:
 | `--once "command"` | run one command and exit |
 | `--dry-run` | print what would happen without executing |
 | `--voice` | start the voice loop |
+| `--always-listen` | continuous listening: wake word once, then commands run without it |
+| `--gui` | open the desktop app |
 | `--say "text"` | speak text with Piper |
 | `--list-devices` | list audio input devices |
 | `--transcribe file.wav` | offline STT check with latency |
@@ -116,18 +132,19 @@ Models are not in git (see `.gitignore`); they live under `models/`.
 
 | Model | Path | Size |
 |-------|------|------|
-| Whisper `small.en` (faster-whisper / CTranslate2) | `models/whisper/` | ~484 MB |
+| Whisper `small` (multilingual, English + Nepali) | `models/whisper/` | ~484 MB |
 | Silero VAD (ONNX) | `models/silero/silero_vad.onnx` | 2.2 MB |
 | openWakeWord: melspectrogram, embedding, hey_jarvis | `models/openwakeword/` | 3.6 MB |
 | Piper voice `en_US-lessac-medium` | `models/piper/` | 63 MB |
+| Piper voice `ne_NP-google-medium` (Nepali) | `models/piper/` | 73 MB |
 | Speaker embedding (WeSpeaker CAM++ VoxCeleb) | `models/speaker/` | 29 MB |
 | Ollama `qwen2.5:3b` (optional LLM fallback) | managed by Ollama | ~2 GB |
 
 How to download them:
 
 ```powershell
-# Whisper (HuggingFace)
-.venv\Scripts\python -c "from faster_whisper import WhisperModel; WhisperModel('small.en', device='cpu', compute_type='int8', download_root='models/whisper')"
+# Whisper (HuggingFace) - 'small' is multilingual; 'small.en' is English only
+.venv\Scripts\python -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu', compute_type='int8', download_root='models/whisper')"
 
 # Silero VAD (ONNX)
 New-Item -ItemType Directory -Force models\silero | Out-Null
@@ -145,6 +162,11 @@ New-Item -ItemType Directory -Force models\piper | Out-Null
 $piper = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium"
 Invoke-WebRequest "$piper/en_US-lessac-medium.onnx" -OutFile models\piper\en_US-lessac-medium.onnx
 Invoke-WebRequest "$piper/en_US-lessac-medium.onnx.json" -OutFile models\piper\en_US-lessac-medium.onnx.json
+
+# Piper Nepali voice (optional: spoken replies in Nepali)
+$nepali = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/ne/ne_NP/google/medium"
+Invoke-WebRequest "$nepali/ne_NP-google-medium.onnx" -OutFile models\piper\ne_NP-google-medium.onnx
+Invoke-WebRequest "$nepali/ne_NP-google-medium.onnx.json" -OutFile models\piper\ne_NP-google-medium.onnx.json
 
 # Speaker embedding model (for optional speaker verification)
 New-Item -ItemType Directory -Force models\speaker | Out-Null
@@ -374,6 +396,7 @@ src/voice_agent/
   audit.py      hash-chained append-only audit log
   pipeline.py   route -> policy -> confirm -> execute
   cli.py        entry point (text REPL, voice loop, offline checks)
+  gui.py        desktop app (Tkinter chat window around the same pipeline)
 tests/          unit, integration and red-team tests
 scripts/        secret scanner, autostart installer
 ```
